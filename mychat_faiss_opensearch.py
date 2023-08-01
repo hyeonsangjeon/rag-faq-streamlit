@@ -18,15 +18,29 @@ from langchain.vectorstores import Chroma, AtlasDB, FAISS
 from langchain.document_loaders.csv_loader import CSVLoader
 from langchain.text_splitter import CharacterTextSplitter, RecursiveCharacterTextSplitter
 import csv
+from langchain.vectorstores import OpenSearchVectorSearch
 import os
+import copy
+
 
 # AWS Setting
 llm_endpoint_name = "Kullm-polyglot-12-8b-v2-2023-07-25-09-00-53"
-embvec_endpoint_name= "KoSimCSE-roberta-2023-07-26-10-42-42"
+embvec_endpoint_name= "KoSimCSE-roberta-2023-07-26-14-07-51"
 aws_region = 'us-east-1' #boto3.Session().region_name
+## For OpenSearch index creation
+index_name = "genai-for-hsjeon"
+region ='us-east-1'
+service ='es'
+opensearch_domain_endpoint = "https://search-fsifaqopensearch-qt2ypfjwjj2jd7a2swbxb2ovqq.us-east-1.es.amazonaws.com"
+## For opensearch user auth
+username = 'wingnut0310'
+password = 'MarsEarth1!'
+
+aws_access_key = os.environ['AWS_ACCESS_KEY']
+
+aws_secret_key =os.environ['AWS_SECRET_KEY']
 
 faiss_k =3
-
 
 # Kullum LLM 파라미터 설정
 params = {
@@ -40,8 +54,6 @@ params = {
       'presence_penalty': None,
       'eos_token_id': 2
 }
-
-
 
 def load_chain(llm_endpoint_name):
     # KULLUM LLM 로드
@@ -61,9 +73,8 @@ def load_chain(llm_endpoint_name):
     chain = load_qa_chain(llm=llm_text, chain_type="stuff", prompt=PROMPT, verbose=True)
     return chain
 
-
 ##################################################################################################
-# FAISS VectorStore
+# FAISS VectorStore - OpenSearch
 ##################################################################################################
 def load_emb_vec(embvec_endpoint_name):
     LLMEmbHandler = KoSimCSERobertaContentHandler()
@@ -74,33 +85,57 @@ def load_emb_vec(embvec_endpoint_name):
     )
     return emb_vec
 
-
-def filter_and_remove_score(res, cutoff_score=200, variance=1.3):
+# opensearch score seems like ranking
+def filter_and_remove_score_opensearch_vector_score(res, cutoff_score = 0.006, variance=0.95):
     # Get the lowest score
-    lowest_score = min(score for doc, score in res)
-    print('lowest_score : ', lowest_score)
+    highest_score = max(score for doc, score in res)
+    print('highest_score : ', highest_score)
     # If the lowest score is over 200, return an empty list
-    if lowest_score > cutoff_score:
+    if highest_score < cutoff_score:
         return []
     # Calculate the upper bound for scores
-    upper_bound = lowest_score * variance
-
+    lower_bound = highest_score * variance
+    print('lower_bound : ', lower_bound)
     # Filter the list and remove the score
-    res = [doc for doc, score in res if score <= upper_bound]
+    res = [doc for doc, score in res if score >= lower_bound]
 
     return res
 
-def get_similiar_docs(query, k=1, fetch_k=50, score=True, bank="신한은행"):
-    if score:
-        similar_docs = index_.similarity_search_with_score(query, k=k, fetch_k=fetch_k, filter=dict(source=bank))
-        pretty_print_documents(similar_docs)
-        similar_docs = filter_and_remove_score(similar_docs)
-        print("=======")
-        pretty_print_documents2(similar_docs)
-    else:
-        similar_docs = index_.similarity_search( query, k=k, fetch_k=fetch_k, filter=dict(source=bank))
-    return similar_docs
 
+def get_similiar_docs(query, k=5, fetch_k=300, score=True, bank="신한은행"):
+    print("bank : ", bank)
+    query = f'{bank}, {query}'
+    print("query : ",query)
+
+    if score:
+        pre_similar_doc = vectro_db.similarity_search_with_score(
+            query,
+            k=k,
+            fetch_k=fetch_k,
+            search_type="approximate_search",  # approximate_search, script_scoring, painless_scripting
+            space_type="l2",  # "l2", "l1", "linf", "cosinesimil", "innerproduct", "hammingbit";
+            pre_filter={"bool": {"filter": {"term": {"text": bank}}}},
+            boolean_filter={"bool": {"filter": {"term": {"text": bank}}}}
+            # filter=dict(source=bank)
+        )
+        print('jhs : ', pre_similar_doc)
+        pretty_print_documents(pre_similar_doc)
+        similar_docs = filter_and_remove_score_opensearch_vector_score(pre_similar_doc)
+    else:
+        similar_docs = vectro_db.similarity_search(
+            query,
+            k=k,
+            search_type="approximate_search",  # approximate_search, script_scoring, painless_scripting
+            space_type="12",  # "l2", "l1", "linf", "cosinesimil", "innerproduct", "hammingbit";
+            pre_filter={"bool": {"filter": {"term": {"text": bank}}}},
+            boolean_filter={"bool": {"filter": {"term": {"text": bank}}}}
+
+        )
+    similar_docs_copy = copy.deepcopy(similar_docs)
+
+    # print('similar_docs_copy : \n', similar_docs_copy)
+
+    return similar_docs_copy
 
 # 임베딩 벡터 로드
 emb_vec = load_emb_vec(embvec_endpoint_name)
@@ -108,11 +143,19 @@ emb_vec = load_emb_vec(embvec_endpoint_name)
 # LLM 로드
 chain = load_chain(llm_endpoint_name)
 
-# Read Faiss Searching Indexer
-script_dir = os.path.dirname(os.path.abspath(__file__))# Get the directory of the current script
-index_path = os.path.join(script_dir, "indexer", "fsi_faq_indexer_ko")# Construct the file path relative to the script directory
-index_ = FAISS.load_local(index_path, emb_vec)
+http_auth = (username, password) # opensearch user
 
+#OpenSearch Vector Indexer
+index_name = "genai-for-hsjeon" # genai-for-fsi genai-rag-index
+vectro_db = OpenSearchVectorSearch(
+    index_name=index_name,
+    opensearch_url=opensearch_domain_endpoint,
+    embedding_function=emb_vec,
+    http_auth=http_auth,
+    is_aoss = False,
+    engine="faiss",
+    space_type="12"
+)
 
 ##################################################################################################
 def pretty_print_documents(response):
@@ -133,42 +176,29 @@ def pretty_print_documents(response):
         print('-' * 50)
 
 
-def pretty_print_documents2(documents):
-    for doc in documents:
-        print(f'Document Number: {doc.metadata["row"]}')
-        print(f'Source: {doc.metadata["source"]}')
-
-        # Split the page content into lines
-        lines = doc.page_content.split("\n")
-
-        # Extract and print each piece of information if it exists
-        for line in lines:
-            split_line = line.split(": ")
-            if len(split_line) > 1:
-                print(f'{split_line[0]}: {split_line[1]}')
-        print('-' * 50)
-
-
 def get_answer(query):
     k = 3
     search_query = query
-    llm_query = '고객 서비스 센터 직원처럼, '+query+' 카테고리에 대한 Information을 찾아서 설명해주세요.'
+
     similar_docs = get_similiar_docs(search_query, k=k, bank='신한은행')
+
+    llm_query = '고객 서비스 센터 직원처럼, ' + query + ' 카테고리에 대한 Information을 찾아서 설명해주세요.'
+
     if not similar_docs:
         llm_query = query
-    print(similar_docs)
+
     answer = chain.run(input_documents=similar_docs, question=llm_query)
+
     return answer
 
+
+
+##################################################################################################
+# Streamlit UI
 # From here down is all the StreamLit UI.
+##################################################################################################
 st.set_page_config(page_title="FSI RAG FAQ Demo VectorStore Mode", page_icon=":robot:")
-st.header("FSI RAG FAQ LangChain Demo - VectorStore Mode hsjeon")
-
-
-
-
-
-
+st.header("FSI RAG FAQ LangChain Demo - Opensearch VectorStore Mode hsjeon")
 
 def get_text():
     input_text = st.text_input("You: ", "", key="input")
