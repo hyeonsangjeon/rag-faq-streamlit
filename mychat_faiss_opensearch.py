@@ -34,7 +34,7 @@ service ='es'
 opensearch_domain_endpoint = "https://search-fsifaqopensearch-qt2ypfjwjj2jd7a2swbxb2ovqq.us-east-1.es.amazonaws.com"
 ## For opensearch user auth
 username = 'wingnut0310'
-password = 'MarsEarth1!'
+password = '222!'
 
 aws_access_key = os.environ['AWS_ACCESS_KEY']
 
@@ -104,7 +104,7 @@ def filter_and_remove_score_opensearch_vector_score(res, cutoff_score = 0.006, v
 
 def get_similiar_docs(query, k=5, fetch_k=300, score=True, bank="신한은행"):
     print("bank : ", bank)
-    query = f'{bank}, {query}'
+    #query = f'{bank}, {query}'
     print("query : ",query)
 
     if score:
@@ -197,33 +197,54 @@ def get_answer(query):
 # Streamlit UI
 # From here down is all the StreamLit UI.
 ##################################################################################################
-st.set_page_config(page_title="FSI RAG FAQ Demo VectorStore Mode", page_icon=":robot:")
-st.header("FSI RAG FAQ LangChain Demo - Opensearch VectorStore Mode hsjeon")
+st.set_page_config(page_title="FSI RAG FAQ Demo vectorstore mode", page_icon="🦜", layout="wide")
+st.header("🦜 FSI RAG Demo - Opensearch vectorstore with LLM mode hsjeon")
 
 def get_text():
     input_text = st.text_input("You: ", "", key="input")
     return input_text
 
 # 사용자로부터 입력을 받습니다.
-user_input = get_text()
+# user_input = get_text()
 
-if "generated" not in st.session_state:
-    st.session_state["generated"] = []
+# if "generated" not in st.session_state:
+#     st.session_state["generated"] = []
+#
+# if "past" not in st.session_state:
+#     st.session_state["past"] = []
+#
+# # 사용자가 입력을 제공했는지 확인합니다.
+# if user_input:
+#     output = get_answer(user_input)
+#     print("OUTPUT : ", output)
+#     st.session_state.past.append(user_input)
+#     st.session_state.generated.append(output)
+#
+#
+#
+#
+# if st.session_state["generated"]:
+#
+#     for i in range(len(st.session_state["generated"]) - 1, -1, -1):
+#         message(st.session_state["generated"][i], key=str(i))
+#         message(st.session_state["past"][i], is_user=True, key=str(i) + "_user")
 
-if "past" not in st.session_state:
-    st.session_state["past"] = []
-
-# 사용자가 입력을 제공했는지 확인합니다.
-if user_input:
-    output = get_answer(user_input)
-    print("OUTPUT : ", output)
-    st.session_state.past.append(user_input)
-    st.session_state.generated.append(output)
 
 
+from langchain.callbacks import StreamlitCallbackHandler
+if "messages" not in st.session_state:
+    st.session_state["messages"] = []
 
-if st.session_state["generated"]:
+for msg in st.session_state.messages:
+    st.chat_message(msg["role"]).write(msg["content"])
 
-    for i in range(len(st.session_state["generated"]) - 1, -1, -1):
-        message(st.session_state["generated"][i], key=str(i))
-        message(st.session_state["past"][i], is_user=True, key=str(i) + "_user")
+if prompt := st.chat_input(placeholder="여기에 금융 FAQ 질문해주세요"):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    st.chat_message("user").write(prompt)
+
+
+    with st.chat_message("assistant"):
+        st_cb = StreamlitCallbackHandler(st.container(), expand_new_thoughts=False)
+        response = get_answer(prompt)
+        st.session_state.messages.append({"role": "assistant", "content": response})
+        st.write(response)
