@@ -31,10 +31,10 @@ aws_region = 'us-east-1' #boto3.Session().region_name
 index_name = "genai-for-hsjeon"
 region ='us-east-1'
 service ='es'
-opensearch_domain_endpoint = "https://search-fsifaqopensearch-qt2ypfjwjj2jd7a2swbxb2ovqq.us-east-1.es.amazonaws.com"
+opensearch_domain_endpoint = #your domain
 ## For opensearch user auth
-username = 'wingnut0310'
-password = '222!'
+username = #your_id
+password = #your_pw
 
 aws_access_key = os.environ['AWS_ACCESS_KEY']
 
